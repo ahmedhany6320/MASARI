@@ -75,6 +75,11 @@ export const masroofAr = {
   mzKindChipA11y: 'نوع اليوم: {kind}. اضغط عشان تغيّره',
   mzKindSheetHint: 'التغيير لليوم ده بس، والأسبوع زي ما هو. المصروف هيتحسب من جديد.',
   mzKindBackToPattern: 'رجّعه زي الأسبوع العادي',
+  mzCalHintFound: 'في تقويم موبايلك موعد يوم ده: «{title}»',
+  mzCalHintApply: 'خليه {kind}',
+  mzCalHintsLoad: 'اقترح أيام الخروج والسفر من تقويم الموبايل',
+  mzCalHintsNone: 'مفيش مواعيد خروج أو سفر في تقويمك الشهر ده.',
+  mzCalHintsDenied: 'مصاري مش مسموحله يقرا التقويم. تقدر تسمحله من الإعدادات ← الأمان.',
 
   // ---- Meals ----------------------------------------------------------------
   mzSlotBreakfast: 'فطار',
@@ -423,6 +428,11 @@ export const masroofEn: Record<keyof typeof masroofAr, string> = {
   mzKindChipA11y: 'Day kind: {kind}. Tap to change',
   mzKindSheetHint: 'Changes this day only; your week stays as it is. The allowance is recalculated.',
   mzKindBackToPattern: 'Back to the usual week',
+  mzCalHintFound: 'Your phone calendar has something on this day: “{title}”',
+  mzCalHintApply: 'Make it {kind}',
+  mzCalHintsLoad: 'Suggest outing and travel days from my phone calendar',
+  mzCalHintsNone: 'No outings or trips in your calendar this month.',
+  mzCalHintsDenied: 'Masari is not allowed to read your calendar. You can allow it in Settings → Security.',
 
   // ---- Meals ----------------------------------------------------------------
   mzSlotBreakfast: 'Breakfast',

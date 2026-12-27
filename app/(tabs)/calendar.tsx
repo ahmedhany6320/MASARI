@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Sheet } from '../../src/components/fields';
+import { hintForTitle, type CalendarHint } from '../../src/domain/calendarHints';
+import { getCalendarAccess, readDeviceEvents, requestCalendarAccess } from '../../src/lib/deviceCalendar';
 import { KindOptions } from '../../src/components/masroof/DayKind';
 import {
   EventFields,
@@ -26,6 +28,7 @@ import {
   isPaidFor,
   kindOf,
   plannedFor,
+  addDays,
   ymd,
   type DayKind,
   type MasroofDay,
@@ -97,6 +100,15 @@ export default function CalendarScreen() {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const form = useEventDraft();
 
+  /*
+   * Suggestions read from the phone's own calendar — a flight, a dinner out.
+   * Read-only and only ever a SUGGESTION: a day changes kind when he taps it,
+   * never because a calendar entry said so (spec §9). Loaded silently when
+   * access was already granted; otherwise only when he asks.
+   */
+  const [hints, setHints] = useState<Record<string, { kind: CalendarHint; title: string }>>({});
+  const [hintNote, setHintNote] = useState<string | null>(null);
+
   // Local midnight of today; changes only when the day does.
   const now = useMemo(() => fromYmd(todayKey), [todayKey]);
   const view = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
@@ -104,6 +116,41 @@ export default function CalendarScreen() {
   const month = view.getMonth();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const lead = (new Date(year, month, 1).getDay() + 6) % 7;
+
+  async function loadHints(ask: boolean) {
+    try {
+      const access = ask ? await requestCalendarAccess() : await getCalendarAccess();
+      if (access !== 'granted') {
+        if (ask) setHintNote(t('mzCalHintsDenied'));
+        return;
+      }
+      const from = new Date(year, month, 1);
+      const to = new Date(year, month + 1, 0, 23, 59, 59);
+      const events = await readDeviceEvents(from, to);
+      const next: Record<string, { kind: CalendarHint; title: string }> = {};
+      for (const e of events) {
+        const kind = hintForTitle(e.title);
+        if (!kind) continue;
+        // A trip spans days; every day it covers is suggested. The end is
+        // exclusive, so an all-day event ending at midnight covers one day.
+        const first = ymd(new Date(e.start));
+        const last = ymd(new Date(Math.max(e.start, e.end - 1)));
+        for (let d = first; d <= last; d = addDays(d, 1)) {
+          // Travel outranks an outing on the same day.
+          if (next[d] == null || kind === 'travel') next[d] = { kind, title: e.title };
+        }
+      }
+      setHints(next);
+      setHintNote(ask && Object.keys(next).length === 0 ? t('mzCalHintsNone') : null);
+    } catch {
+      // No calendar module on this build, or the OS refused: no suggestions.
+    }
+  }
+
+  useEffect(() => {
+    void loadHints(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [year, month]);
 
   const base = state != null && state.baseDaily > 0 ? state.baseDaily : (settings.baseDaily ?? 0);
 
@@ -375,6 +422,13 @@ export default function CalendarScreen() {
           {base > 0 ? t('mzCalHint') : t('mzCalHintNoBase')}
         </Caption>
 
+        {Object.keys(hints).length === 0 ? (
+          <View style={{ marginTop: SPACE.md }}>
+            <Button label={t('mzCalHintsLoad')} variant="secondary" onPress={() => void loadHints(true)} />
+            {hintNote ? <Caption style={{ marginTop: SPACE.xs }}>{hintNote}</Caption> : null}
+          </View>
+        ) : null}
+
         <View style={{ height: SPACE.lg }} />
 
         {base > 0 ? (
@@ -457,6 +511,22 @@ export default function CalendarScreen() {
                     })}
                   </Caption>
                 ) : null}
+              </View>
+            ) : null}
+
+            {hints[info.date] && hints[info.date]!.kind !== info.kind ? (
+              <View style={{ marginBottom: SPACE.md }}>
+                <Caption>{t('mzCalHintFound').replace('{title}', hints[info.date]!.title)}</Caption>
+                <View style={{ marginTop: SPACE.xs }}>
+                  <Button
+                    label={t('mzCalHintApply').replace(
+                      '{kind}',
+                      t(hints[info.date]!.kind === 'travel' ? 'mzKindTravel' : 'mzKindOuting'),
+                    )}
+                    variant="secondary"
+                    onPress={() => setDayKind(info.date, hints[info.date]!.kind)}
+                  />
+                </View>
               </View>
             ) : null}
 
