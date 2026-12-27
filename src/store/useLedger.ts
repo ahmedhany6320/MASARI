@@ -8,6 +8,7 @@ import {
   emptyLedger,
   LEDGER_SCHEMA_VERSION,
   migrateState,
+  cardCapCycle,
   recordSettlement,
   withMasroofDefaults,
   type DayKind,
@@ -523,12 +524,21 @@ export const useLedger = create<LedgerStore>()(
        * rather than a partial one the engine would have to defend against.
        */
       setMasroof: (patch) =>
-        set((s) => ({
-          ledger: {
-            ...s.ledger,
-            masroof: withMasroofDefaults({ ...(s.ledger.masroof ?? {}), ...patch }),
-          },
-        })),
+        set((s) => {
+          const next = withMasroofDefaults({ ...(s.ledger.masroof ?? {}), ...patch });
+          /*
+           * The card cap steps down once per cycle counted from the cycle it
+           * was switched on. With no start stamped, every cycle reads as the
+           * first and the cap never moves — so the first write stamps it.
+           */
+          if (next.cardCap.startCycle == null) {
+            next.cardCap = {
+              ...next.cardCap,
+              startCycle: cardCapCycle(next.payday, new Date()),
+            };
+          }
+          return { ledger: { ...s.ledger, masroof: next } };
+        }),
       setDayKind: (date, kind) =>
         set((s) => {
           const m = withMasroofDefaults(s.ledger.masroof);
