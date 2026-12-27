@@ -1,0 +1,177 @@
+# Builds a new Android APK on Expo's servers (EAS Build).
+#
+# A new APK is needed only when something NATIVE changes: a new permission, a
+# new native package, the icon, app.json itself. Everything else travels as an
+# OTA update (see update.yml). So this runs:
+#   - by hand, from the Actions tab ("Run workflow"), and
+#   - by itself when a push touches one of the files a native build is made
+#     from. A push that only changes JavaScript does not match any of those
+#     paths and never starts a build.
+#
+# WHY THIS JOB DOES NOT WAIT FOR THE BUILD
+#   The build runs on Expo's machines, not here. On the free plan it can sit in
+#   a queue for anything from two minutes to over an hour, and a runner held
+#   open that long would time out and paint a red ✗ on a build that is in fact
+#   fine. So the job hands the build to Expo, writes the link to the build's
+#   page into the summary, and finishes. That page shows progress and, when it
+#   is done, the download button and the QR code.
+#
+# ONE-TIME SETUP: the same secrets as update.yml (EXPO_TOKEN, plus the two
+# optional Supabase values).
+
+name: Build APK
+
+on:
+  push:
+    branches:
+      - claude/masari-fintech-mobile-hvfwnj
+    paths:
+      - 'app.json'
+      - 'eas.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'assets/**'
+      - 'plugins/**'
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'A note for this build (optional)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+# If two native pushes land close together, only the newest is worth building.
+# This cancels the older *job*; a build already handed to Expo keeps running
+# there and can be cancelled from its page if it is not wanted.
+concurrency:
+  group: masari-apk-preview
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Test, then start the APK build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL || vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      BUILD_PROFILE: preview
+      EAS_ENVIRONMENT: preview
+      MANUAL_MESSAGE: ${{ inputs.message }}
+
+    steps:
+      - name: Check that the Expo token exists
+        run: |
+          if [ -n "${EXPO_TOKEN}" ]; then
+            echo "EXPO_TOKEN is present."
+            exit 0
+          fi
+          {
+            echo "## ❌ ناقص مفتاح Expo (EXPO_TOKEN)"
+            echo ""
+            echo "الـ APK ماتبناش لأن GitHub مش معاه المفتاح اللي يخليه يكلّم Expo. دي خطوة بتتعمل **مرة واحدة بس**:"
+            echo ""
+            echo "1. افتح **expo.dev** وسجّل دخول → اضغط على صورتك فوق → **Account settings** → **Access tokens** → **Create token** → اكتب أي اسم (مثلاً github) → **انسخ** المفتاح اللي يظهر."
+            echo "2. افتح صفحة المشروع على **GitHub** → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**."
+            echo "3. في خانة **Name** اكتب بالظبط: \`EXPO_TOKEN\`"
+            echo "4. في خانة **Secret** الصق المفتاح → **Add secret**."
+            echo "5. ارجع لتبويب **Actions** → افتح المحاولة الحمرا دي → **Re-run all jobs**."
+            echo ""
+            echo "---"
+            echo ""
+            echo "**In English:** the repository secret \`EXPO_TOKEN\` is missing. Create a token at expo.dev → Account settings → Access tokens, then add it in GitHub → repo → Settings → Secrets and variables → Actions → New repository secret, named exactly \`EXPO_TOKEN\`. Then re-run this job."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "::error title=EXPO_TOKEN is missing::Add it once: GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret. Name: EXPO_TOKEN. Value: a token from expo.dev -> Account settings -> Access tokens. Then re-run this job."
+          exit 1
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install exactly what the lockfile says
+        run: npm ci
+
+      # A build takes a slot out of the monthly free allowance, so it is not
+      # spent on code that does not typecheck or whose money maths is broken.
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run the tests
+        run: npm test
+
+      - name: Set up EAS
+        uses: expo/expo-github-action@fff17c9d151baaa36bea7a3c408ba2345fd38b7e # v9 (9.0.3)
+        with:
+          eas-version: 28.5.0
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      # The APK's JavaScript is bundled on Expo's machines, which cannot see
+      # this repository's secrets. Copying the two public Supabase values into
+      # the project's "preview" environment on EAS is what lets the build find
+      # them (eas.json points the preview profile at that environment), so the
+      # owner sets them in one place — GitHub — and never opens a second
+      # dashboard. Values are passed as quoted variables and never printed.
+      - name: Hand the Supabase values to EAS
+        run: |
+          if [ -z "${EXPO_PUBLIC_SUPABASE_URL}" ] || [ -z "${EXPO_PUBLIC_SUPABASE_ANON_KEY}" ]; then
+            echo "::warning title=Cloud backup is OFF in this build::EXPO_PUBLIC_SUPABASE_URL and/or EXPO_PUBLIC_SUPABASE_ANON_KEY are not set in this repository. Unless they already exist in the EAS 'preview' environment, this APK ships without sign-in or cloud backup. The app still works fully offline."
+            echo "> ⚠️ قيم Supabase مش متضافة في GitHub. لو مش موجودة على Expo كمان، الـ APK ده هيطلع من غير النسخ السحابي. التطبيق شغال عادي على الموبايل." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          # Not allowed to stop the build: an APK that starts without these
+          # values gains them with the very next OTA update, which reads them
+          # from this repository directly.
+          # `env:set` creates the variable or replaces its value. "sensitive"
+          # keeps the value out of Expo's build logs; it is still bundled
+          # into the app, which is what EXPO_PUBLIC_ values are for.
+          put() {
+            eas env:set \
+              --name "$1" \
+              --value "$2" \
+              --environment "${EAS_ENVIRONMENT}" \
+              --visibility sensitive \
+              --type string \
+              --scope project \
+              --non-interactive > /dev/null 2>&1
+          }
+          if put EXPO_PUBLIC_SUPABASE_URL "${EXPO_PUBLIC_SUPABASE_URL}" \
+            && put EXPO_PUBLIC_SUPABASE_ANON_KEY "${EXPO_PUBLIC_SUPABASE_ANON_KEY}"; then
+            echo "Supabase values are in the EAS '${EAS_ENVIRONMENT}' environment."
+          else
+            echo "::warning title=Could not store the Supabase values on EAS::The build continues. If this APK opens without cloud backup, it will appear after the next OTA update."
+          fi
+
+      - name: Start the build on Expo
+        run: |
+          message="${MANUAL_MESSAGE}"
+          if [ -z "${message}" ]; then
+            message="$(git log -1 --pretty=%s)"
+          fi
+          message="$(printf '%s' "${message}" | head -n 1 | cut -c 1-200)"
+          if [ -z "${message}" ]; then
+            message="build"
+          fi
+
+          # --json keeps stdout machine-readable (progress goes to stderr and
+          # still shows in this log); --no-wait returns as soon as Expo has
+          # accepted the build.
+          eas build \
+            --platform android \
+            --profile "${BUILD_PROFILE}" \
+            --message "${message}" \
+            --non-interactive \
+            --no-wait \
+            --json > "${RUNNER_TEMP}/eas-build.json"
+
+          node .github/scripts/build-summary.mjs "${RUNNER_TEMP}/eas-build.json" >> "${GITHUB_STEP_SUMMARY}"
