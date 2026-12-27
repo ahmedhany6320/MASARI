@@ -65,7 +65,7 @@
         "android.permission.WRITE_CALENDAR",
         "android.permission.DETECT_SCREEN_CAPTURE"
       ],
-      "versionCode": 19,
+      "versionCode": 20,
       "allowBackup": false
     },
     "web": {
