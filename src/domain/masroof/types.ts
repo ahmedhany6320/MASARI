@@ -213,6 +213,12 @@ export interface MasroofState {
 export interface CardPlanState {
   /** The cap in force this cycle. */
   cap: number;
+  /**
+   * Where the cap came from. 'none' means there is no history to derive one
+   * from yet — which the UI must be able to tell apart from a real cap of
+   * zero ("card for emergencies only").
+   */
+  capSource: 'pinned' | 'set' | 'derived' | 'none';
   /** Discretionary card spending this cycle. */
   used: number;
   /** used / cap, 0–1+ (can exceed 1). */
