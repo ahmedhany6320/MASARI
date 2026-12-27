@@ -1,13 +1,14 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect } from 'react';
-import { ActivityIndicator, I18nManager, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, I18nManager, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppLock } from '../src/components/AppLock';
 import { useCloudBackup } from '../src/hooks/useCloudBackup';
 import { useLiveFx } from '../src/hooks/useLiveFx';
 import { useNotificationActions } from '../src/hooks/useNotificationActions';
 import { useNotificationSync } from '../src/hooks/useNotificationSync';
+import { useSecureStorageStatus } from '../src/lib/secureStorage';
 import { useSpendFeedback } from '../src/hooks/useSpendFeedback';
 import { useLocalization, usePalette } from '../src/store/selectors';
 import { useLedger } from '../src/store/useLedger';
@@ -25,6 +26,13 @@ export default function RootLayout() {
   const { rtl } = useLocalization();
   const p = usePalette();
   const theme = useLedger((s) => s.settings.theme);
+  const storage = useSecureStorageStatus();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (hydrated) return;
+    const id = setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(id);
+  }, [hydrated]);
 
   // Keeps the scheduled notifications matching the current ledger. Safe to
   // call before hydration — the hook waits for it.
@@ -57,6 +65,14 @@ export default function RootLayout() {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: p.bg }}>
         <ActivityIndicator color={p.accent} />
+        {slow ? (
+          // Reading the saved ledger should take a blink. If it has not
+          // finished in several seconds, say so and show where it is stuck,
+          // rather than spin forever over a blank screen.
+          <Text style={{ color: p.sub, marginTop: 16, paddingHorizontal: 24, textAlign: 'center' }}>
+            {`لسه بيفتح البيانات… (${storage.state}${storage.lockReason ? ` · ${storage.lockReason}` : ''}${storage.plainReason ? ` · ${storage.plainReason}` : ''})`}
+          </Text>
+        ) : null}
       </View>
     );
   }
