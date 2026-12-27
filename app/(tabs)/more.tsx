@@ -119,6 +119,15 @@ export default function MoreScreen() {
         <View style={{ height: SPACE.lg }} />
 
         <TileGrid>
+          {/* مصروف — the allowance, its cases and the dream behind it. */}
+          <Tile
+            icon="🪙"
+            label={t('mzMoreSetup')}
+            hint={t('mzMoreSetupHint')}
+            onPress={() => router.push('/masroof-setup')}
+          />
+          <Tile icon="🧳" label={t('mzEvents')} hint={t('mzMoreEventsHint')} onPress={() => router.push('/events')} />
+          <Tile icon="🎯" label={t('mzDream')} hint={t('mzMoreDreamHint')} onPress={() => router.push('/dream')} />
           <Tile
             icon="📊"
             label={t('insights')}

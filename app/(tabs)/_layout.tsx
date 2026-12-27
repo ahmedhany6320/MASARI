@@ -4,7 +4,7 @@ import { StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { Fab } from '../../src/components/Fab';
 import { QuickAdd } from '../../src/components/QuickAdd';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalization, usePalette } from '../../src/store/selectors';
+import { useCardPlan, useLocalization, usePalette } from '../../src/store/selectors';
 import { FONT, SPACE } from '../../src/theme/tokens';
 
 /** Keeps Home the landing tab even though Arabic declares it last. */
@@ -50,6 +50,10 @@ export default function TabsLayout() {
 
   const ordered = rtl ? [...screens].reverse() : screens;
   const [adding, setAdding] = useState(false);
+  // With the week's cash in the wallet, a purchase is most likely cash — the
+  // same default Home's meal chips use, so the two ways in agree.
+  const plan = useCardPlan();
+  const preset = plan != null && plan.cashInHand > 0 ? { acct: 'cash' as const } : null;
 
   return (
     <>
@@ -86,7 +90,7 @@ export default function TabsLayout() {
 
       {/* Mounted outside the navigator so one button serves every tab. */}
       <Fab onPress={() => setAdding(true)} />
-      <QuickAdd visible={adding} onClose={() => setAdding(false)} />
+      <QuickAdd visible={adding} preset={preset} onClose={() => setAdding(false)} />
     </>
   );
 }

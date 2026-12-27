@@ -68,6 +68,9 @@ export default function RootLayout() {
             <Stack.Screen name="card" />
             <Stack.Screen name="transfers" />
             <Stack.Screen name="receivables" />
+            <Stack.Screen name="masroof-setup" />
+            <Stack.Screen name="events" />
+            <Stack.Screen name="dream" />
           </Stack.Protected>
         </Stack>
       </AppLock>

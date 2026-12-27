@@ -4,7 +4,8 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, View
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RestoreBackup } from '../src/components/RestoreBackup';
 import { Body, Button, Caption, Card, Row, Screen, Title } from '../src/components/ui';
-import { parseAmount } from '../src/domain';
+import { RhythmPresets } from '../src/components/masroof/Rhythm';
+import { cardCapCycle, defaultMasroofSettings, parseAmount, type DayKind } from '../src/domain';
 import { useLocalization, usePalette } from '../src/store/selectors';
 import { useLedger } from '../src/store/useLedger';
 import { FONT, SPACE } from '../src/theme/tokens';
@@ -52,6 +53,16 @@ export default function OnboardingScreen() {
   const [cardInstBal, setCardInstBal] = useState('');
   const [cardInstMo, setCardInstMo] = useState('');
 
+  /*
+   * The allowance step. Two things, both optional and both his: what an
+   * ordinary work day costs, and the shape of his week. Left blank, nothing
+   * is written and Home asks later — a مصروف nobody chose is exactly what the
+   * product contract forbids.
+   */
+  const [daily, setDaily] = useState('');
+  const [rhythm, setRhythm] = useState<DayKind[] | null>(null);
+  const dailyVal = parseAmount(daily) ?? 0;
+
   const salaryVal = parseAmount(salary);
   const bankVal = parseAmount(bank) ?? 0;
   const rentVal = parseAmount(rent) ?? 0;
@@ -81,7 +92,23 @@ export default function OnboardingScreen() {
 
   function finish() {
     if (!canFinish || salaryVal == null) return;
+    // Structure (weights, ratios) comes from the defaults; the only figure in
+    // here is the one typed above, and the only rhythm is the one tapped.
+    const defaults = defaultMasroofSettings();
+    const masroof =
+      dailyVal > 0 || rhythm != null
+        ? {
+            ...defaults,
+            baseDaily: dailyVal > 0 ? dailyVal : null,
+            weekPattern: rhythm ?? defaults.weekPattern,
+            // The card cap steps down from the cycle the allowance began in,
+            // so that cycle is written down the moment there is an allowance.
+            cardCap: { ...defaults.cardCap, startCycle: cardCapCycle(defaults.payday, new Date()) },
+          }
+        : null;
+
     completeOnboarding({
+      ...(masroof ? { masroof } : {}),
       base: salaryVal,
       bankOpen: bankVal,
       cardSetup: hasCard
@@ -203,6 +230,21 @@ export default function OnboardingScreen() {
             {field(t('unbilled'), '', cardUnbilled, setCardUnbilled)}
             {field(t('instBal'), '', cardInstBal, setCardInstBal)}
             {field(t('instMo'), '', cardInstMo, setCardInstMo)}
+          </Card>
+
+          {/*
+            The مصروف, asked for last: by now he has just typed what comes in
+            and what is already spoken for, which is the right frame of mind
+            for "and what does a day cost you?". Both answers are optional.
+          */}
+          <Card>
+            <Title>{t('mzObT')}</Title>
+            <Caption>{t('mzObB')}</Caption>
+            <View style={{ height: SPACE.lg }} />
+            {field(t('mzSetBaseField'), t('mzObBaseHint'), daily, setDaily)}
+            <Body>{t('mzObRhythm')}</Body>
+            <Caption style={{ marginBottom: SPACE.sm }}>{t('mzObRhythmHint')}</Caption>
+            <RhythmPresets value={rhythm} onPick={setRhythm} />
           </Card>
 
           {canFinish && (

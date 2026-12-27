@@ -1,18 +1,32 @@
 import { router } from 'expo-router';
 import * as Updates from 'expo-updates';
-import { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CardClaimBreakdown } from '../../src/components/CardClaim';
-import { SpendPlanCard } from '../../src/components/SpendPlanCard';
 import { QuickAdd } from '../../src/components/QuickAdd';
 import { QuickAction } from '../../src/components/Tiles';
-import { Body, Button, Caption, Card, Meter, Row, Screen, Title } from '../../src/components/ui';
-import { formatShortDate } from '../../src/i18n';
-import { useFinancialState, useLocalization, usePalette } from '../../src/store/selectors';
+import { AllowanceHero } from '../../src/components/masroof/AllowanceHero';
+import { DayKindChip, DayKindSheet } from '../../src/components/masroof/DayKind';
+import { DreamStrip } from '../../src/components/masroof/DreamStrip';
+import { MealChips } from '../../src/components/masroof/MealChips';
+import { CardCapBar, CashWithdrawCard, NextObligationCard } from '../../src/components/masroof/MoneyCards';
+import { OverspendChooser } from '../../src/components/masroof/OverspendChooser';
+import { SLOT_LABEL, fill, formatDay } from '../../src/components/masroof/format';
+import { greetingKey } from '../../src/components/masroof/words';
+import { Body, Button, Caption, Card, Row, Screen, Title } from '../../src/components/ui';
+import type { Account, DayKind, MealSlot } from '../../src/domain';
+import {
+  useCardPlan,
+  useDayKey,
+  useFinancialState,
+  useGoalIndicators,
+  useLocalization,
+  useMasroof,
+  useMasroofSettings,
+  usePalette,
+} from '../../src/store/selectors';
 import { useLedger } from '../../src/store/useLedger';
-import { spendLadder } from '../../src/domain';
-import { FONT, SPACE } from '../../src/theme/tokens';
+import { FONT, RADIUS, SPACE, TABULAR } from '../../src/theme/tokens';
 import { version as APP_VERSION } from '../../package.json';
 
 /*
@@ -36,143 +50,179 @@ const UPDATED_AT = (() => {
   }
 })();
 
+interface QuickPreset {
+  memo?: string;
+  acct?: Account;
+  title?: string;
+}
+
 /**
- * Home — the Safe Spend Limit.
+ * Home — today's مصروف.
  *
- * One number dominates the screen because one number is the product: how much
- * can I spend today without falling behind. Everything else is supporting
- * evidence, and the breakdown is collapsed by default so the answer is not
- * buried under the arithmetic that produced it.
+ * One thing, in the order a person asks about it: what kind of day is it, how
+ * much is mine today, what is that for, why that much, and what is it all in
+ * aid of. Then three small cards that guard the figure — the card cap, the
+ * week's cash, the next bill. Everything else in the app is a tap away, and
+ * deliberately not here.
+ *
+ * Every derived figure on this screen comes from the allowance engine, the
+ * card plan and the goal indicators, each read through a selector that turns
+ * a failure into `null`. So each section below renders three ways — ready,
+ * not set up, not derivable — and none of them can take the screen down.
  */
 export default function HomeScreen() {
-  /*
-   * One evaluation, read by everything on this screen.
-   *
-   * Home used to call `useSafeSpend` and then rebuild the forecast inline from
-   * its fields, so two things on the same screen could describe different
-   * months. `state.detail` is the same object `useSafeSpend` returned, so the
-   * rest of this file is unchanged — but the forecast now comes from the same
-   * evaluation as the headline above it.
-   */
-  const state = useFinancialState();
-  const c = state.detail;
-  const { t, money, num, rtl, lang } = useLocalization();
   const p = usePalette();
+  const { t, money, rtl, lang } = useLocalization();
   const insets = useSafeAreaInsets();
-  const [showCard, setShowCard] = useState(false);
-  const [adding, setAdding] = useState(false);
 
-  const ledger = useLedger((s) => s.ledger);
-  // The goal steering the plan, taken from the evaluation rather than chosen
-  // again here — so this screen and the projection can never disagree on which
-  // goal the numbers are about.
-  const steeringGoalNow = c.steering;
+  const state = useMasroof();
+  const settings = useMasroofSettings();
+  const plan = useCardPlan();
+  const goal = useGoalIndicators();
+  const fin = useFinancialState();
+  const c = fin.detail;
+  const dayKey = useDayKey();
 
-  // Two months is all Home needs: this one, and the one the next salary opens.
-  const ahead = useMemo(() => state.forecast.slice(0, 2), [state]);
+  const commits = useLedger((s) => s.ledger.commits);
+  const setDayKind = useLedger((s) => s.setDayKind);
+  const setOverspendChoice = useLedger((s) => s.setOverspendChoice);
 
-  // The limit is the headline, but an overspent day needs to say so plainly
-  // rather than just showing zero.
-  const over = c.overToday > 0;
-  const headlineColor = over ? p.negative : p.accent;
+  const [picking, setPicking] = useState(false);
+  const [quick, setQuick] = useState<{ open: boolean; preset: QuickPreset | null }>({
+    open: false,
+    preset: null,
+  });
 
-  // How much of today's allowance is gone. Guarded against a zero allowance,
-  // which happens whenever the cycle is fully spent.
-  const usedRatio = c.allowance > 0 ? c.flexToday / c.allowance : 1;
+  const today = state?.today.date ?? dayKey;
+  const greeting = t(greetingKey(new Date()));
+
+  /*
+   * The week's cash IS the week's allowance, so with notes in the wallet the
+   * sheet opens on "cash". With none it opens on the card, as before. Either
+   * way the account chips are right there — this picks the likelier answer,
+   * it does not decide for him.
+   */
+  const defaultAcct: Account = plan != null && plan.cashInHand > 0 ? 'cash' : 'card';
+
+  function logSpend(slot: MealSlot | null) {
+    if (slot == null) {
+      setQuick({ open: true, preset: { acct: defaultAcct } });
+      return;
+    }
+    const label = t(SLOT_LABEL[slot]);
+    setQuick({
+      open: true,
+      preset: { memo: label, acct: defaultAcct, title: fill(t('mzQuickTitle'), { slot: label }) },
+    });
+  }
+
+  const priceOf = (k: DayKind): string | null =>
+    state != null && state.baseDaily > 0 ? money(state.baseDaily * Math.max(0, settings.weights[k] ?? 1)) : null;
+
+  const ready = state != null && state.health !== 'unset';
+  const row = { flexDirection: rtl ? ('row-reverse' as const) : ('row' as const) };
 
   return (
     <Screen>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + SPACE.lg, paddingBottom: SPACE.xxl },
+          // Clears the floating add button, which sits over the last card.
+          { paddingTop: insets.top + SPACE.lg, paddingBottom: SPACE.xxl + 72 },
         ]}
       >
+        {/* The day: what it is called, and what kind it is. */}
+        <View style={[styles.header, row]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.greeting, { color: p.sub, textAlign: rtl ? 'right' : 'left' }]}>{greeting}</Text>
+            <Text style={[styles.date, { color: p.ink, textAlign: rtl ? 'right' : 'left' }]}>
+              {formatDay(today, lang)}
+            </Text>
+          </View>
+          {state != null ? (
+            <DayKindChip
+              kind={state.today.kind}
+              overridden={state.today.overridden}
+              onPress={() => setPicking(true)}
+            />
+          ) : null}
+        </View>
+
+        {/* Today's مصروف — or the way to get one. */}
+        {state == null ? (
+          <Card>
+            <Title>{t('mzNotReadyT')}</Title>
+            <Caption style={{ marginTop: SPACE.xs }}>{t('mzNotReadyB')}</Caption>
+            <View style={{ marginTop: SPACE.md }}>
+              <Button label={t('mzSetupOpen')} variant="secondary" onPress={() => router.push('/masroof-setup')} />
+            </View>
+          </Card>
+        ) : !ready ? (
+          <View style={[styles.setup, { backgroundColor: p.kinds[state.today.kind].wash, borderColor: p.kinds[state.today.kind].solid }]}>
+            <Text style={[styles.setupTitle, { color: p.kinds[state.today.kind].ink, textAlign: rtl ? 'right' : 'left' }]}>
+              {t('mzUnsetT')}
+            </Text>
+            <Body style={{ marginTop: SPACE.sm, lineHeight: FONT.body * 1.5 }}>{t('mzUnsetB')}</Body>
+            <View style={{ marginTop: SPACE.lg }}>
+              <Button label={t('mzUnsetBtn')} onPress={() => router.push('/masroof-setup')} />
+            </View>
+          </View>
+        ) : (
+          <>
+            <AllowanceHero state={state} settings={settings} goal={goal} />
+
+            {state.pending != null ? (
+              <OverspendChooser
+                pending={state.pending}
+                today={state.today.date}
+                onChoose={(choice) => setOverspendChoice(state.pending!.date, choice)}
+              />
+            ) : null}
+
+            <View style={{ marginBottom: SPACE.md }}>
+              <MealChips meals={state.meals} hue={p.kinds[state.today.kind]} onPick={logSpend} />
+            </View>
+
+            {state.baseSource === 'learned' ? (
+              <Pressable
+                onPress={() => router.push('/masroof-setup')}
+                accessibilityRole="button"
+                style={[styles.learned, { borderColor: p.faint, backgroundColor: p.surface }]}
+              >
+                <Caption>{fill(t('mzLearnedNote'), { x: money(state.baseDaily) })}</Caption>
+              </Pressable>
+            ) : null}
+          </>
+        )}
+
+        {/* What it is all for. */}
+        <DreamStrip goal={goal} sweep={ready ? state?.sweep : null} onPress={() => router.push('/dream')} />
+
+        {/* The three guards. */}
+        {plan != null ? <CashWithdrawCard plan={plan} /> : null}
+        {plan != null ? <CardCapBar plan={plan} onPress={() => router.push('/card')} /> : null}
+        <NextObligationCard commits={commits} onPress={() => router.push('/(tabs)/plan')} />
+
         {/*
           An empty commitment list is not "nothing is owed" — it is the salary
           reporting itself as entirely free while the goal quietly absorbs the
-          rent. Stated before any number that depends on it.
+          rent. Said here because the allowance above is only affordable if
+          the bills behind it are known.
         */}
-        {ledger.commits.length === 0 && (
+        {commits.length === 0 && (
           <Card>
             <Title style={{ color: p.warn }}>{t('obMissingT')}</Title>
             <Caption>{t('obMissingB')}</Caption>
             <View style={{ marginTop: SPACE.md }}>
-              {/*
-                * Takes the user somewhere to type their own.
-                *
-                * This button used to insert Rent 1,800, Internet 300 and a
-                * transfer of 850 — the author's figures, written into a
-                * stranger's ledger and then presented back to them as their
-                * obligations. A prompt to record something is not licence to
-                * invent what it says.
-                */}
               <Button label={t('obMissingBtn')} onPress={() => router.push('/(tabs)/plan')} />
             </View>
           </Card>
         )}
 
-        <Card>
-          <Caption>{t('ssl')}</Caption>
-          <Text style={[styles.hero, { color: headlineColor, textAlign: rtl ? 'right' : 'left' }]}>
-            {money(c.ssl)}
-          </Text>
-
-          {over ? (
-            <Body style={{ color: p.negative }}>
-              {t('overLimit')} {money(c.overToday)}
-            </Body>
-          ) : (
-            <Caption>
-              {c.basis === 'goal'
-                ? t('basisGoalHint')
-                : c.basis === 'balance'
-                  ? t('basisBalanceHint')
-                  : t('sslDesc')}
-            </Caption>
-          )}
-
-          <View style={{ marginTop: SPACE.md }}>
-            <Meter ratio={usedRatio} color={over ? p.negative : p.accent} />
-            <View style={[styles.meterLabels, { flexDirection: rtl ? 'row-reverse' : 'row' }]}>
-              <Caption>
-                {t('todaySpend')}: {money(c.flexToday)}
-              </Caption>
-              <Caption>{money(c.allowance)}</Caption>
-            </View>
-          </View>
-
-        </Card>
-
-        {c.plan != null && steeringGoalNow != null && (
-          <SpendPlanCard
-            plan={c.plan}
-            goal={steeringGoalNow}
-            projectedAtPace={c.planProjected}
-            landing={c.targetAdapted?.adapted ?? c.plan.projected}
-            ladder={
-              c.planInputs != null ? spendLadder(steeringGoalNow, c.plan, c.planInputs) : []
-            }
-          />
-        )}
-
-        {/*
-          The build stamp, on the first screen rather than four taps into
-          settings. When an update "did not arrive", this is the single fact
-          that separates a code problem from a stale bundle on the device —
-          and it costs one line to never have to guess again.
-        */}
-        <Caption style={{ textAlign: rtl ? 'left' : 'right', opacity: 0.6 }}>
-          v{APP_VERSION}
-          {UPDATED_AT ? ` · ${t('updatedOn')} ${UPDATED_AT}` : ''}
-        </Caption>
-
         {/*
           An installment balance with no monthly charge is the one case where
-          the limit is knowably too high and the app cannot fix it alone. It
-          gets its own card on Home rather than a line in the breakdown,
-          because a number that is wrong for a known reason should not be
-          discoverable only by expanding a section.
+          the figures are knowably too generous and the app cannot fix it
+          alone, so it is stated rather than left to be discovered.
         */}
         {c.cardClaim.installmentUnknown && (
           <Card>
@@ -191,73 +241,114 @@ export default function HomeScreen() {
           </Card>
         )}
 
-        <Card>
-          <Title>{t('availNow')}</Title>
-          <Caption>{t('confirmedOnly')}</Caption>
-          <View style={{ marginTop: SPACE.sm }}>
-            <Row label={t('bankAcct')} value={money(c.bank)} />
-            {c.cash != null && <Row label={t('cashAcct')} value={money(c.cash)} />}
-            <Row
-              label={t('cardOut')}
-              value={money(c.cc.out)}
-              valueColor={p.negative}
-              onPress={() => router.push('/card')}
-            />
-            <Row
-              label={t('tomorrowLabel')}
-              value={money(c.tomorrow)}
-              valueColor={c.tomorrow >= c.allowance ? p.positive : p.warn}
-            />
-          </View>
+        {/* Where the money is right now — three figures, no arithmetic. */}
+        <View style={[styles.balances, row, { backgroundColor: p.surface, borderColor: p.faint }]}>
+          <Balance label={t('mzBalBank')} value={money(c.bank)} color={p.ink} />
+          <View style={[styles.divider, { backgroundColor: p.faint }]} />
+          <Balance
+            label={t('mzBalCash')}
+            value={c.cash != null ? money(c.cash) : plan != null ? money(plan.cashInHand) : '—'}
+            color={p.ink}
+          />
+          <View style={[styles.divider, { backgroundColor: p.faint }]} />
+          <Balance
+            label={t('mzBalCard')}
+            value={money(c.cc.out)}
+            color={c.cc.out > 0 ? p.negative : p.ink}
+            onPress={() => router.push('/card')}
+          />
+        </View>
 
-          {/*
-            Where the balance actually ends up, on the first screen rather than
-            two taps away. Both figures come from the same forecast the
-            dedicated screen uses, so they cannot disagree with it.
-          */}
-          {ahead.length > 0 && (
-            <View style={{ marginTop: SPACE.lg }}>
-              <Row
-                label={t('expEndMonth')}
-                value={money(ahead[0]?.closing ?? 0)}
-                valueColor={(ahead[0]?.closing ?? 0) < 0 ? p.negative : p.ink}
-                onPress={() => router.push('/forecast')}
-              />
-              {ahead[1] != null && (
-                <Row
-                  label={t('expAfterSalary')}
-                  value={money(ahead[1].closing)}
-                  valueColor={ahead[1].closing < 0 ? p.negative : p.positive}
-                  onPress={() => router.push('/forecast')}
-                />
-              )}
-              <Caption style={{ marginTop: SPACE.xs }}>{t('expNote')}</Caption>
-            </View>
-          )}
-        </Card>
+        <QuickAction icon="🧳" label={t('mzEventsOpen')} onPress={() => router.push('/events')} />
 
-        <Card>
-          <Title>{t('nextIncome')}</Title>
-          <Body muted>
-            {formatShortDate(c.nextPay, lang)} · {num(c.daysLeft)} {t('dayW')}
-          </Body>
-        </Card>
-
-        {/* Adding a spend lives in the floating button, which is reachable from
-            every screen and never scrolls away — so this row is for the two
-            things worth a deliberate trip. */}
-        <QuickAction icon="🎯" label={t('goalPlanT')} primary onPress={() => router.push('/goal-plan')} />
-        <View style={{ height: SPACE.sm }} />
-        <QuickAction icon="📊" label={t('insights')} onPress={() => router.push('/insights')} />
+        {/*
+          The build stamp, at the very bottom of the first screen. When an
+          update "did not arrive", this is the single fact that separates a
+          code problem from a stale bundle on the device.
+        */}
+        <Caption style={{ textAlign: rtl ? 'left' : 'right', opacity: 0.6, marginTop: SPACE.lg }}>
+          v{APP_VERSION}
+          {UPDATED_AT ? ` · ${t('updatedOn')} ${UPDATED_AT}` : ''}
+        </Caption>
       </ScrollView>
 
-      <QuickAdd visible={adding} onClose={() => setAdding(false)} />
+      {state != null ? (
+        <DayKindSheet
+          visible={picking}
+          date={state.today.date}
+          kind={state.today.kind}
+          overridden={state.today.overridden}
+          priceOf={priceOf}
+          onPick={(k) => {
+            setDayKind(state.today.date, k);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      ) : null}
+
+      <QuickAdd
+        visible={quick.open}
+        preset={quick.preset}
+        onClose={() => setQuick((q) => ({ ...q, open: false }))}
+      />
     </Screen>
+  );
+}
+
+function Balance({
+  label,
+  value,
+  color,
+  onPress,
+}: {
+  label: string;
+  value: string;
+  color: string;
+  onPress?: () => void;
+}) {
+  const p = usePalette();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : 'text'}
+      accessibilityLabel={`${label}: ${value}`}
+      style={styles.balance}
+    >
+      <Text style={{ color: p.sub, fontSize: FONT.micro }} numberOfLines={1}>
+        {label}
+      </Text>
+      <Text style={[{ color, fontSize: FONT.body, fontWeight: '700' }, TABULAR]} numberOfLines={1} adjustsFontSizeToFit>
+        {value}
+      </Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   content: { padding: SPACE.lg },
-  hero: { fontSize: FONT.hero, fontWeight: '800', marginVertical: SPACE.sm },
-  meterLabels: { justifyContent: 'space-between', marginTop: SPACE.sm },
+  header: { alignItems: 'center', justifyContent: 'space-between', gap: SPACE.md, marginBottom: SPACE.lg },
+  greeting: { fontSize: FONT.small },
+  date: { fontSize: FONT.title, fontWeight: '800' },
+  setup: { borderRadius: RADIUS.lg + 6, borderWidth: 1, padding: SPACE.xl, marginBottom: SPACE.md },
+  setupTitle: { fontSize: FONT.large, fontWeight: '800' },
+  learned: {
+    borderRadius: RADIUS.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: SPACE.sm,
+    paddingHorizontal: SPACE.md,
+    marginBottom: SPACE.md,
+    minHeight: 44,
+    justifyContent: 'center',
+  },
+  balances: {
+    borderRadius: RADIUS.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingVertical: SPACE.md,
+    marginBottom: SPACE.md,
+    alignItems: 'stretch',
+  },
+  balance: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: SPACE.xs, gap: 2 },
+  divider: { width: StyleSheet.hairlineWidth },
 });

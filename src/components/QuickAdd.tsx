@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -27,7 +27,19 @@ const ACCOUNTS: Account[] = ['card', 'bank', 'cash'];
  * spending actually happens), and a category is optional — an uncategorised
  * expense that got recorded beats a categorised one the user gave up on.
  */
-export function QuickAdd({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function QuickAdd({
+  visible,
+  onClose,
+  preset,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  /**
+   * What the sheet opens already knowing — "this is lunch", "this is cash".
+   * Applied each time the sheet opens; everything stays editable.
+   */
+  preset?: { memo?: string; acct?: Account; title?: string } | null;
+}) {
   const p = usePalette();
   const { t, lang, rtl, money } = useLocalization();
   const cats = useLedger((s) => s.ledger.cats);
@@ -39,6 +51,16 @@ export function QuickAdd({ visible, onClose }: { visible: boolean; onClose: () =
   const [merchant, setMerchant] = useState('');
   const [catId, setCatId] = useState<string | null>(null);
   const [acct, setAcct] = useState<Account>('card');
+
+  // Opening from a meal chip pre-fills what the purchase is; opening from the
+  // floating button clears whatever a previous preset left behind.
+  const presetMemo = preset?.memo ?? '';
+  const presetAcct = preset?.acct ?? 'card';
+  useEffect(() => {
+    if (!visible) return;
+    setMerchant(presetMemo);
+    setAcct(presetAcct);
+  }, [visible, presetMemo, presetAcct]);
 
   const parsed = useMemo(() => parseAmount(amount), [amount]);
   const valid = parsed != null && parsed > 0;
@@ -84,7 +106,7 @@ export function QuickAdd({ visible, onClose }: { visible: boolean; onClose: () =
       >
         <View style={[styles.sheet, { backgroundColor: p.surface, borderColor: p.faint }]}>
           <ScrollView keyboardShouldPersistTaps="handled">
-            <Title>{t('addExpense')}</Title>
+            <Title>{preset?.title ?? t('addExpense')}</Title>
 
             <Caption style={{ marginTop: SPACE.lg }}>{t('enterAmount')}</Caption>
             <TextInput
