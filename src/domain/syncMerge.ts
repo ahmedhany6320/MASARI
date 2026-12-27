@@ -37,6 +37,8 @@ export const UNSYNCED_LEDGER_FIELDS = [
   'goalMode',
   'salFor',
   'steerGoalId',
+  'masroof',
+  'events',
 ] as const;
 
 /** Per-row fields the remote columns do not cover. */
@@ -98,6 +100,8 @@ export function mergeRelationalPull(remote: Ledger, local: Ledger): Ledger {
     // pull would re-assert a salary that landed three months ago.
     salFor: remote.salFor ?? local.salFor,
     steerGoalId: remote.steerGoalId ?? local.steerGoalId,
+    masroof: remote.masroof ?? local.masroof,
+    events: remote.events && remote.events.length ? remote.events : local.events,
 
     tx: remote.tx.map((x) => keep(x, localTx.get(x.id), UNSYNCED_TX_FIELDS)),
     commits: remote.commits.map((k) =>

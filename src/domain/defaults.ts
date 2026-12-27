@@ -66,6 +66,8 @@ export function emptyLedger(makeId: () => string = defaultId): Ledger {
 
     savTarget: null,
     steerGoalId: null,
+    masroof: null,
+    events: [],
 
     // Stated explicitly rather than left undefined so a factory reset provably
     // clears them: `JSON.stringify` drops undefined keys, which would leave a

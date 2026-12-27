@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLedger } from './defaults';
+import { defaultMasroofSettings } from './masroof/defaults';
 import { backupToText, buildBackup } from './exportBackup';
 import { importBackup, parseBackup } from './importBackup';
 import type { Ledger } from './types';
@@ -169,6 +170,20 @@ function fullLedger(): Ledger {
     rules: { carrefour: catFood, du: catBills },
     savTarget: 2_000,
     steerGoalId: 'egypt',
+    masroof: {
+      ...defaultMasroofSettings(),
+      baseDaily: 45,
+      weekPattern: ['outing', 'fast', 'work', 'work', 'fast', 'home', 'outing'],
+      dayOverrides: { '2026-09-15': 'outing' },
+      overspendPolicy: 'ask',
+      overspendChoices: { '2026-09-10': 'week' },
+      cardCap: { startCap: 900, startCycle: '2026-09', stepDown: 0.15, floor: 100, pinned: null },
+      privateNotifications: true,
+    },
+    events: [
+      { id: 'ev1', title: 'تذكرة مصر', date: '2027-04-10', amount: 1800, direction: 'out', status: 'planned', group: 'نزلة مصر', note: null },
+      { id: 'ev2', title: 'ظرف طارئ', date: '2026-09-03', amount: 2000, direction: 'out', status: 'actual', group: null, note: 'بعت للبيت' },
+    ],
     baseline: { ts: Date.UTC(2026, 5, 1), cycleSpentBefore: 430.75 },
     minDailySpend: 20,
     comfortDailySpend: 40,

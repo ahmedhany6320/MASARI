@@ -1,9 +1,19 @@
-import { ar, type StringKey } from './ar';
-import { en } from './en';
+import { ar as baseAr, type StringKey as BaseKey } from './ar';
+import { en as baseEn } from './en';
+import { masroofAr, masroofEn } from './parts/masroof';
+import { notifyAr, notifyEn } from './parts/notify';
+import { platformAr, platformEn } from './parts/platform';
 import type { Lang } from '../domain/types';
 
-export type { StringKey };
-export { ar, en };
+/*
+ * The base tables plus one part per workstream. Parts exist so copy for
+ * different areas can be written in parallel without everyone editing the
+ * same object; a key defined in a part overrides nothing — keys are unique
+ * across files, and a clash is a type error on the spread below.
+ */
+export const ar = { ...baseAr, ...masroofAr, ...notifyAr, ...platformAr } as const;
+export type StringKey = BaseKey | keyof typeof masroofAr | keyof typeof notifyAr | keyof typeof platformAr;
+export const en: Record<StringKey, string> = { ...baseEn, ...masroofEn, ...notifyEn, ...platformEn };
 
 export const STRINGS: Record<Lang, Record<StringKey, string>> = { ar, en };
 

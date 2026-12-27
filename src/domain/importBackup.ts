@@ -1,4 +1,6 @@
 import { emptyLedger } from './defaults';
+import { withMasroofDefaults } from './masroof/defaults';
+import type { MasroofSettings, PlanEvent } from './masroof/types';
 import type {
   Account,
   Category,
@@ -357,6 +359,37 @@ export function importBackup(raw: unknown): ImportResult {
       if (v === 'fixed' || v === 'stretch' || v === 'horizon') modes[k] = v;
     }
     led.goalMode = modes;
+  }
+
+  // ---- allowance settings and events -------------------------------------
+  // Settings are merged over the defaults rather than trusted field by field:
+  // a backup from an older build simply lacks the newer keys, and filling them
+  // is what keeps it loadable as the shape grows.
+  led.masroof =
+    d.masroof && typeof d.masroof === 'object'
+      ? withMasroofDefaults(d.masroof as Partial<MasroofSettings>)
+      : null;
+
+  if (Array.isArray(d.events)) {
+    const out: PlanEvent[] = [];
+    for (const raw of d.events) {
+      const e = raw as Record<string, unknown>;
+      const id = str(e.id);
+      const date = str(e.date);
+      const amount = num(e.amount);
+      if (!id || !/^\d{4}-\d{2}-\d{2}$/.test(date) || amount == null) continue;
+      out.push({
+        id,
+        title: str(e.title),
+        date,
+        amount: Math.abs(amount),
+        direction: e.direction === 'in' ? 'in' : 'out',
+        status: e.status === 'actual' ? 'actual' : 'planned',
+        group: typeof e.group === 'string' ? e.group : null,
+        note: typeof e.note === 'string' ? e.note : null,
+      });
+    }
+    led.events = out;
   }
 
   // ---- merchant rules -----------------------------------------------------

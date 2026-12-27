@@ -64,6 +64,8 @@ export function buildBackup(
       rules: ledger.rules,
       savTarget: ledger.savTarget,
       steerGoalId: ledger.steerGoalId ?? null,
+      masroof: ledger.masroof ?? null,
+      events: ledger.events ?? [],
 
       // Fields this app added. The importer ignores anything it does not know,
       // so including them is safe for the older app too.

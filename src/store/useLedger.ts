@@ -9,6 +9,11 @@ import {
   LEDGER_SCHEMA_VERSION,
   migrateState,
   recordSettlement,
+  withMasroofDefaults,
+  type DayKind,
+  type MasroofSettings,
+  type OverspendChoice,
+  type PlanEvent,
   normalizeAmount,
   normalizeMagnitude,
   type Account,
@@ -159,6 +164,17 @@ export interface LedgerStore {
   setSavingsTarget: (target: number | null) => void;
   /** Choose which goal steers spending. `null` restores the default. */
   setSteeringGoal: (id: string | null) => void;
+
+  // ---- مصروف: the daily allowance (docs/masroof-spec.md) -------------------
+  /** Merge a change into the allowance settings, creating them if absent. */
+  setMasroof: (patch: Partial<MasroofSettings>) => void;
+  /** Override one date's kind; `null` returns it to the weekly pattern. */
+  setDayKind: (date: string, kind: DayKind | null) => void;
+  /** Record how one overspent day is to be recovered ('ask' policy). */
+  setOverspendChoice: (date: string, choice: OverspendChoice) => void;
+  addEvent: (e: Omit<PlanEvent, 'id'>) => void;
+  updateEvent: (id: string, patch: Partial<Omit<PlanEvent, 'id'>>) => void;
+  removeEvent: (id: string) => void;
   /** The least the user can live on per day — goals may never breach it. */
   setMinDailySpend: (amount: number | null) => void;
   /** The top of the living band: a balanced day rather than a tight one. */
@@ -499,6 +515,67 @@ export const useLedger = create<LedgerStore>()(
        */
       setSteeringGoal: (steerGoalId) =>
         set((s) => ({ ledger: { ...s.ledger, steerGoalId } })),
+
+      // ---- مصروف ----------------------------------------------------------
+      /*
+       * Every write goes through `withMasroofDefaults`, so a ledger that has
+       * never had allowance settings gets a complete object on first touch
+       * rather than a partial one the engine would have to defend against.
+       */
+      setMasroof: (patch) =>
+        set((s) => ({
+          ledger: {
+            ...s.ledger,
+            masroof: withMasroofDefaults({ ...(s.ledger.masroof ?? {}), ...patch }),
+          },
+        })),
+      setDayKind: (date, kind) =>
+        set((s) => {
+          const m = withMasroofDefaults(s.ledger.masroof);
+          const dayOverrides = { ...m.dayOverrides };
+          if (kind == null) delete dayOverrides[date];
+          else dayOverrides[date] = kind;
+          return { ledger: { ...s.ledger, masroof: { ...m, dayOverrides } } };
+        }),
+      setOverspendChoice: (date, choice) =>
+        set((s) => {
+          const m = withMasroofDefaults(s.ledger.masroof);
+          return {
+            ledger: {
+              ...s.ledger,
+              masroof: { ...m, overspendChoices: { ...m.overspendChoices, [date]: choice } },
+            },
+          };
+        }),
+      addEvent: (e) =>
+        set((s) => ({
+          ledger: {
+            ...s.ledger,
+            events: [
+              ...(s.ledger.events ?? []),
+              { ...e, amount: normalizeMagnitude(e.amount), id: newId() },
+            ],
+          },
+        })),
+      updateEvent: (id, patch) =>
+        set((s) => ({
+          ledger: {
+            ...s.ledger,
+            events: (s.ledger.events ?? []).map((e) =>
+              e.id === id
+                ? {
+                    ...e,
+                    ...patch,
+                    ...(patch.amount == null ? {} : { amount: normalizeMagnitude(patch.amount) }),
+                  }
+                : e,
+            ),
+          },
+        })),
+      removeEvent: (id) =>
+        set((s) => ({
+          ledger: { ...s.ledger, events: (s.ledger.events ?? []).filter((e) => e.id !== id) },
+        })),
 
       setComfortDailySpend: (amount) =>
         set((st) => ({

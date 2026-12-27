@@ -1,3 +1,4 @@
+import type { MasroofSettings, PlanEvent } from './masroof/types';
 /**
  * Domain types for the Masari ledger.
  *
@@ -406,4 +407,13 @@ export interface Ledger {
    * set both was asking for. Naming a value here is an explicit override.
    */
   sslBasis?: 'salary' | 'balance' | 'goal';
+
+  /**
+   * The daily-allowance settings: base figure, week rhythm, day overrides,
+   * card cap, overspend policy. Null until the user sets the allowance up.
+   * Shape and meaning: `masroof/types.ts` and `docs/masroof-spec.md`.
+   */
+  masroof?: MasroofSettings | null;
+  /** Dated one-offs — a trip, a ticket, an emergency — planned or actual. */
+  events?: PlanEvent[];
 }
