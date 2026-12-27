@@ -290,11 +290,11 @@ describe('setting the card from the figures', () => {
       ],
     };
     const now = new Date(2026, 11, 27, 20);
-    const next = { ...ledger, ...cardFromStatement(ledger, { closeDay: 21, dueDay: 2, statement: 4712.38, unbilled: 639.17, instBal: 958, instMo: 239.5 }, now.getTime()) };
+    const next = { ...ledger, ...cardFromStatement(ledger, { closeDay: 21, dueDay: 2, statement: 1000, unbilled: 250.5, instBal: 600, instMo: 100 }, now.getTime()) };
     const pos = cardPosition(next, now);
-    expect(pos.stmtRem).toBeCloseTo(4712.38, 2);
-    expect(pos.unbilled).toBeCloseTo(639.17, 2);
-    expect(pos.instBal).toBe(958);
+    expect(pos.stmtRem).toBeCloseTo(1000, 2);
+    expect(pos.unbilled).toBeCloseTo(250.5, 2);
+    expect(pos.instBal).toBe(600);
     expect(next.cardCfg.closeDay).toBe(21);
     expect(next.cardCfg.dueDay).toBe(2);
     expect(next.cardAdj).toBe(0);
