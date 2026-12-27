@@ -1,12 +1,13 @@
 import { router } from 'expo-router';
-import { Alert, ScrollView, Switch, View } from 'react-native';
+import { Alert, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloudSync } from '../../src/components/CloudSync';
 import { NotificationSettings } from '../../src/components/NotificationSettings';
 import { ExportBackup } from '../../src/components/ExportBackup';
 import { RestoreBackup } from '../../src/components/RestoreBackup';
+import { SecuritySettings } from '../../src/components/SecuritySettings';
 import { Tile, TileGrid } from '../../src/components/Tiles';
-import { Body, Button, Caption, Card, Row, Screen, Title } from '../../src/components/ui';
+import { Button, Caption, Card, Row, Screen, Title } from '../../src/components/ui';
 import { salaryCycle } from '../../src/domain';
 import { signOut } from '../../src/lib/auth';
 import { cancelAll } from '../../src/lib/notifications';
@@ -30,7 +31,7 @@ import { version as APP_VERSION } from '../../package.json';
  */
 export default function MoreScreen() {
   const p = usePalette();
-  const { t, lang, money, num, rtl } = useLocalization();
+  const { t, lang, money, num } = useLocalization();
   const insets = useSafeAreaInsets();
 
   const c = useSafeSpend();
@@ -41,7 +42,6 @@ export default function MoreScreen() {
   const settings = useLedger((s) => s.settings);
   const setLang = useLedger((s) => s.setLang);
   const setTheme = useLedger((s) => s.setTheme);
-  const setBiometricLock = useLedger((s) => s.setBiometricLock);
   const reset = useLedger((s) => s.reset);
   const setSslBasis = useLedger((s) => s.setSslBasis);
   const basis = useLedger((s) => s.ledger.sslBasis ?? 'salary');
@@ -242,27 +242,10 @@ export default function MoreScreen() {
             value={num(settings.fxRate)}
             onPress={() => router.push('/transfers')}
           />
-
-          <View style={{ paddingVertical: SPACE.md }}>
-            <View
-              style={{
-                flexDirection: rtl ? 'row-reverse' : 'row',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: SPACE.md,
-              }}
-            >
-              <Body style={{ flexShrink: 1 }}>{t('biometricLock')}</Body>
-              <Switch
-                value={settings.biometricLock}
-                onValueChange={setBiometricLock}
-                trackColor={{ true: p.accent, false: p.faint }}
-                accessibilityLabel={t('biometricLock')}
-              />
-            </View>
-            <Caption>{t('biometricHint')}</Caption>
-          </View>
         </Card>
+
+        {/* App lock + timeout, screen privacy, encryption status, calendar access. */}
+        <SecuritySettings />
 
         {/*
           The single most consequential setting in the app: it changes what

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View, type ColorValue } from 'react-native';
 import { Fab } from '../../src/components/Fab';
 import { QuickAdd } from '../../src/components/QuickAdd';
+import { useQuickAddRequest } from '../../src/hooks/useNotificationActions';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCardPlan, useLocalization, usePalette } from '../../src/store/selectors';
 import { FONT, SPACE } from '../../src/theme/tokens';
@@ -50,6 +51,8 @@ export default function TabsLayout() {
 
   const ordered = rtl ? [...screens].reverse() : screens;
   const [adding, setAdding] = useState(false);
+  // «سجّل مصروف» on a notification opens this same sheet.
+  useQuickAddRequest(() => setAdding(true));
   // With the week's cash in the wallet, a purchase is most likely cash — the
   // same default Home's meal chips use, so the two ways in agree.
   const plan = useCardPlan();

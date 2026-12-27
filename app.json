@@ -3,7 +3,7 @@
     "name": "مصاري",
     "slug": "masari",
     "scheme": "masari",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -24,6 +24,12 @@
           "icon": "./assets/android-icon-monochrome.png",
           "color": "#ec3013",
           "defaultChannel": "masari-daily"
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "مصاري بيقرا مواعيد تقويمك بس عشان يقترح عليك أيام الخروج والسفر. مش بيضيف ولا يعدّل ولا يمسح أي موعد، والمواعيد مش بتطلع بره الموبايل."
         }
       ]
     ],
@@ -48,14 +54,19 @@
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
-        "android.permission.USE_BIOMETRIC"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.READ_CALENDAR"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.WRITE_CALENDAR",
+        "android.permission.DETECT_SCREEN_CAPTURE"
       ],
-      "versionCode": 18
+      "versionCode": 19,
+      "allowBackup": false
     },
     "web": {
       "favicon": "./assets/favicon.png",
@@ -68,11 +79,12 @@
         "projectId": "30d5e217-9b48-41d3-996e-b0c48a23c6a0"
       }
     },
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.1.0",
     "updates": {
       "enabled": true,
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/30d5e217-9b48-41d3-996e-b0c48a23c6a0"
     },
     "owner": "ahany6320"
   }

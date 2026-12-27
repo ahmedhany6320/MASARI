@@ -1,0 +1,171 @@
+# Publishes an over-the-air (OTA) update every time the release branch moves.
+#
+# What "OTA" means here: only the JavaScript and images are replaced. The phone
+# keeps the APK it already has and downloads the new bundle the next time the
+# app is opened. That is why this runs on every push and costs nothing.
+#
+# WHICH PHONES RECEIVE IT
+#   Exactly the ones whose APK was built with the same `runtimeVersion` that
+#   app.json holds at this commit. EAS reads it straight from app.json, so this
+#   job publishes to that one runtime and no other.
+#
+#   scripts/send-update.mjs (the manual fallback) publishes to EVERY runtime
+#   the project has ever used. That is deliberately NOT done here: a runtime
+#   bump is the project's way of saying "this JavaScript needs native code an
+#   older APK does not contain", and broadcasting past it would hand that
+#   JavaScript to exactly the APKs it was fenced off from.
+#
+# ONE-TIME SETUP (the owner does this once, in the GitHub website)
+#   Repo -> Settings -> Secrets and variables -> Actions -> New repository secret
+#     EXPO_TOKEN                      required   (expo.dev -> Account settings -> Access tokens)
+#     EXPO_PUBLIC_SUPABASE_URL        optional   (turns cloud backup on)
+#     EXPO_PUBLIC_SUPABASE_ANON_KEY   optional   (turns cloud backup on)
+#   The two Supabase values may be added as "Variables" instead of "Secrets";
+#   both places are read. Without them the app still works, fully offline.
+
+name: OTA update
+
+on:
+  push:
+    branches:
+      - claude/masari-fintech-mobile-hvfwnj
+    # Nothing in these paths ends up inside the JavaScript bundle, so a push
+    # that only touches them has nothing to publish.
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'legacy-pwa/**'
+      - 'supabase/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      message:
+        description: 'What changed (shown in the Expo dashboard). Leave empty to use the last commit subject.'
+        required: false
+        type: string
+
+# The job only reads the repository. It never writes to it.
+permissions:
+  contents: read
+
+# Updates are published strictly one after another, oldest first. Two
+# publishes racing could leave the older bundle as the "latest" one.
+concurrency:
+  group: masari-ota-preview
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test, then publish the update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      # Public by design (see .env.example): Metro inlines them into the bundle
+      # at export time, which is how the app finds its backend.
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL || vars.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_ANON_KEY || vars.EXPO_PUBLIC_SUPABASE_ANON_KEY }}
+      UPDATE_BRANCH: preview
+      MANUAL_MESSAGE: ${{ inputs.message }}
+
+    steps:
+      # First, and before anything slow, so the owner learns in ten seconds
+      # rather than after five minutes of installing.
+      - name: Check that the Expo token exists
+        run: |
+          if [ -n "${EXPO_TOKEN}" ]; then
+            echo "EXPO_TOKEN is present."
+            exit 0
+          fi
+          {
+            echo "## ❌ ناقص مفتاح Expo (EXPO_TOKEN)"
+            echo ""
+            echo "التحديث ماتبعتش لأن GitHub مش معاه المفتاح اللي يخليه يكلّم Expo. دي خطوة بتتعمل **مرة واحدة بس**:"
+            echo ""
+            echo "1. افتح **expo.dev** وسجّل دخول → اضغط على صورتك فوق → **Account settings** → **Access tokens** → **Create token** → اكتب أي اسم (مثلاً github) → **انسخ** المفتاح اللي يظهر."
+            echo "2. افتح صفحة المشروع على **GitHub** → **Settings** → **Secrets and variables** → **Actions** → **New repository secret**."
+            echo "3. في خانة **Name** اكتب بالظبط: \`EXPO_TOKEN\`"
+            echo "4. في خانة **Secret** الصق المفتاح → **Add secret**."
+            echo "5. ارجع لتبويب **Actions** → افتح المحاولة الحمرا دي → **Re-run all jobs**."
+            echo ""
+            echo "---"
+            echo ""
+            echo "**In English:** the repository secret \`EXPO_TOKEN\` is missing. Create a token at expo.dev → Account settings → Access tokens, then add it in GitHub → repo → Settings → Secrets and variables → Actions → New repository secret, named exactly \`EXPO_TOKEN\`. Then re-run this job."
+          } >> "${GITHUB_STEP_SUMMARY}"
+          echo "::error title=EXPO_TOKEN is missing::Add it once: GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret. Name: EXPO_TOKEN. Value: a token from expo.dev -> Account settings -> Access tokens. Then re-run this job."
+          exit 1
+
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # Expo SDK 54 needs Node 20.19.4 or newer; 22 is the LTS line the
+          # project is developed on.
+          node-version: 22
+          cache: npm
+
+      - name: Install exactly what the lockfile says
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # The money maths. An update that fails these never reaches the phone.
+      - name: Run the tests
+        run: npm test
+
+      - name: Set up EAS
+        uses: expo/expo-github-action@fff17c9d151baaa36bea7a3c408ba2345fd38b7e # v9 (9.0.3)
+        with:
+          # Pinned: the flags below were checked against this exact release.
+          eas-version: 28.5.0
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Say plainly whether cloud backup is in this update
+        run: |
+          if [ -n "${EXPO_PUBLIC_SUPABASE_URL}" ] && [ -n "${EXPO_PUBLIC_SUPABASE_ANON_KEY}" ]; then
+            echo "Cloud backup: ON (Supabase values are set)."
+          else
+            echo "::warning title=Cloud backup is OFF in this update::EXPO_PUBLIC_SUPABASE_URL and/or EXPO_PUBLIC_SUPABASE_ANON_KEY are not set in this repository, so this update ships without sign-in or cloud backup. The app still works fully offline."
+            echo "> ⚠️ التحديث ده من غير النسخ السحابي (قيم Supabase مش متضافة في GitHub). التطبيق شغال عادي على الموبايل." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Publish the update
+        run: |
+          # The message comes from git or from the manual form, and is only
+          # ever used as a quoted variable — never pasted into the script.
+          message="${MANUAL_MESSAGE}"
+          if [ -z "${message}" ]; then
+            message="$(git log -1 --pretty=%s)"
+          fi
+          message="$(printf '%s' "${message}" | head -n 1 | cut -c 1-200)"
+          if [ -z "${message}" ]; then
+            message="update"
+          fi
+
+          runtime="$(node -p "require('./app.json').expo.runtimeVersion")"
+          version="$(node -p "require('./app.json').expo.version")"
+
+          # Android only: it is the only platform this app ships on, and an
+          # iOS bundle nobody installs would double the publish time.
+          eas update \
+            --branch "${UPDATE_BRANCH}" \
+            --platform android \
+            --message "${message}" \
+            --non-interactive
+
+          {
+            echo "## ✅ التحديث اتبعت"
+            echo ""
+            echo "- **الوصف:** ${message}"
+            echo "- **بيوصل للتطبيق اللي نسخته (runtime):** \`${runtime}\` — رقم النسخة المعروض \`${version}\`"
+            echo ""
+            echo "على الموبايل: اقفل مصاري قفل كامل، افتحه، اقفله، وافتحه تاني."
+            echo ""
+            echo "لو التحديث ماوصلش، غالباً الـ APK اللي على الموبايل أقدم من \`${runtime}\` ومحتاج تنزّل APK جديد من صفحة Actions → **Build APK**."
+          } >> "${GITHUB_STEP_SUMMARY}"

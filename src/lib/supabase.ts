@@ -1,7 +1,7 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { secureSessionStorage } from './secureStorage';
 
 /**
  * Supabase client.
@@ -31,9 +31,11 @@ function createSupabase(): SupabaseClient | null {
   if (!url || !anonKey) return null;
   return createClient(url, anonKey, {
     auth: {
-      // AsyncStorage keeps the session across launches. On web there is no
-      // AsyncStorage-backed native store, so the SDK's default is left alone.
-      ...(Platform.OS === 'web' ? {} : { storage: AsyncStorage }),
+      // The session (its refresh token opens the cloud copy of the ledger) is
+      // kept in AsyncStorage SEALED with the same keystore key as the ledger;
+      // a session saved unencrypted by an older build is still read, so
+      // nobody is signed out by the upgrade. On web the SDK's default is kept.
+      ...(Platform.OS === 'web' ? {} : { storage: secureSessionStorage }),
       autoRefreshToken: true,
       persistSession: true,
       // React Native has no URL bar to parse a callback out of.

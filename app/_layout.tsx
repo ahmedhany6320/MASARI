@@ -4,7 +4,11 @@ import { useEffect } from 'react';
 import { ActivityIndicator, I18nManager, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppLock } from '../src/components/AppLock';
+import { useCloudBackup } from '../src/hooks/useCloudBackup';
+import { useLiveFx } from '../src/hooks/useLiveFx';
+import { useNotificationActions } from '../src/hooks/useNotificationActions';
 import { useNotificationSync } from '../src/hooks/useNotificationSync';
+import { useSpendFeedback } from '../src/hooks/useSpendFeedback';
 import { useLocalization, usePalette } from '../src/store/selectors';
 import { useLedger } from '../src/store/useLedger';
 
@@ -25,6 +29,14 @@ export default function RootLayout() {
   // Keeps the scheduled notifications matching the current ledger. Safe to
   // call before hydration — the hook waits for it.
   useNotificationSync();
+  // "What's left today" after each purchase, and the card-cap warnings.
+  useSpendFeedback();
+  // Buttons on notifications: today's kind, an overspend choice, quick add.
+  useNotificationActions();
+  // The AED→EGP rate, refreshed at most once a day.
+  useLiveFx();
+  // Sealed copy of the ledger in the cloud a little after each change.
+  useCloudBackup();
 
   useEffect(() => {
     // Direction is handled explicitly in every component (`row-reverse` and

@@ -1,6 +1,6 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { uuid } from '../lib/id';
+import { secureStorage } from '../lib/secureStorage';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import {
   cycleKey,
@@ -34,12 +34,18 @@ import {
   type TxType,
 } from '../domain';
 
-/** When the scheduled local notifications fire, and which ones. */
+/**
+ * When the scheduled local notifications fire, and which ones.
+ *
+ * Satisfies `NotifyReminders` in `src/domain/notifyMasroof.ts`, which is what
+ * the scheduler reads. Keys added here are filled from the defaults for old
+ * saves by the persist `merge` below, so adding one needs no migration.
+ */
 export interface Reminders {
-  /** Daily brief with today's safe spend limit. */
+  /** Morning brief: today's allowance and meal split (or, before the مصروف is set up, the safe-spend limit). */
   morning: boolean;
   morningHour: number;
-  /** Evening alert, sent only on a day that went over. */
+  /** Evening close: what was saved and where it went, or what was exceeded and how it is spread. */
   evening: boolean;
   eveningHour: number;
   /** Heads-up on commitments falling due. */
@@ -51,6 +57,27 @@ export interface Reminders {
   /** The window they fire in, inclusive. */
   logFromHour: number;
   logToHour: number;
+  /** Meal-time nudges with the slot's budget. */
+  meals: boolean;
+  /** Meal times, 'HH:MM' 24-hour. Iftar and suhoor are clock times he sets — not computed prayer times. */
+  breakfastAt: string;
+  lunchAt: string;
+  dinnerAt: string;
+  iftarAt: string;
+  suhoorAt: string;
+  outingAt: string;
+  /** "What's left today" right after each logged purchase. */
+  afterSpend: boolean;
+  /** The weekly cash withdrawal, on the cash day. */
+  weeklyCash: boolean;
+  /** Card cap at 70/90/100% and the statement auto-debit warning. */
+  cardWarnings: boolean;
+  /** Days before the auto-debit that the warning starts. */
+  autoDebitLeadDays: number;
+  /** The new cycle's plan on payday. */
+  payday: boolean;
+  /** A line when the dream moves ahead of, or falls behind, its plan. */
+  dream: boolean;
 }
 
 /** Settings live alongside the ledger but are deliberately not part of it. */
@@ -63,6 +90,18 @@ export interface Settings {
   /** Require device biometrics on launch. */
   biometricLock: boolean;
   reminders: Reminders;
+  /**
+   * How long the app may sit in the background before it locks again:
+   * 0 (at once), 60 000 (1 min) or 300 000 (5 min). Only read when
+   * `biometricLock` is on. A cold start always locks.
+   */
+  lockAfterMs: number;
+  /** Blank the app in the recent-apps screen and block screenshots (FLAG_SECURE). */
+  hideInSwitcher: boolean;
+  /** Refresh `fxRate` from the internet once a day. Off = the rate is only ever typed in. */
+  fxAuto: boolean;
+  /** When the live rate in `fxRate` was published (epoch ms); null if never fetched. */
+  fxUpdatedAt: number | null;
 }
 
 export interface LedgerStore {
@@ -75,6 +114,10 @@ export interface LedgerStore {
   setTheme: (theme: Theme) => void;
   setFxRate: (rate: number) => void;
   setBiometricLock: (on: boolean) => void;
+  setLockAfterMs: (ms: number) => void;
+  setHideInSwitcher: (on: boolean) => void;
+  setFxAuto: (on: boolean) => void;
+  setFxUpdatedAt: (ts: number | null) => void;
   setReminders: (patch: Partial<Reminders>) => void;
   completeOnboarding: (init: Partial<Ledger>) => void;
 
@@ -208,6 +251,10 @@ const DEFAULT_SETTINGS: Settings = {
   fxRate: DEFAULT_FX_RATE,
   onboarded: false,
   biometricLock: false,
+  lockAfterMs: 60_000,
+  hideInSwitcher: true,
+  fxAuto: true,
+  fxUpdatedAt: null,
   reminders: {
     morning: true,
     morningHour: 9,
@@ -218,6 +265,19 @@ const DEFAULT_SETTINGS: Settings = {
     logEveryHours: 2,
     logFromHour: 9,
     logToHour: 23,
+    meals: true,
+    breakfastAt: '08:30',
+    lunchAt: '13:00',
+    dinnerAt: '20:00',
+    iftarAt: '18:00',
+    suhoorAt: '04:00',
+    outingAt: '17:00',
+    afterSpend: true,
+    weeklyCash: true,
+    cardWarnings: true,
+    autoDebitLeadDays: 3,
+    payday: true,
+    dream: true,
   },
 };
 
@@ -253,6 +313,13 @@ export const useLedger = create<LedgerStore>()(
       setFxRate: (fxRate) =>
         set((s) => ({ settings: { ...s.settings, fxRate: fxRate > 0 ? fxRate : s.settings.fxRate } })),
       setBiometricLock: (biometricLock) => set((s) => ({ settings: { ...s.settings, biometricLock } })),
+      setLockAfterMs: (ms) =>
+        set((s) => ({
+          settings: { ...s.settings, lockAfterMs: Number.isFinite(ms) && ms >= 0 ? Math.round(ms) : s.settings.lockAfterMs },
+        })),
+      setHideInSwitcher: (hideInSwitcher) => set((s) => ({ settings: { ...s.settings, hideInSwitcher } })),
+      setFxAuto: (fxAuto) => set((s) => ({ settings: { ...s.settings, fxAuto } })),
+      setFxUpdatedAt: (fxUpdatedAt) => set((s) => ({ settings: { ...s.settings, fxUpdatedAt } })),
       setReminders: (patch) =>
         set((s) => ({ settings: { ...s.settings, reminders: { ...s.settings.reminders, ...patch } } })),
 
@@ -700,7 +767,9 @@ export const useLedger = create<LedgerStore>()(
     }),
     {
       name: 'masari.ledger.v1',
-      storage: createJSONStorage(() => AsyncStorage),
+      // Sealed at rest; a save written unencrypted by an older build is read
+      // as-is and sealed on the next write. See src/lib/secureStorage.ts.
+      storage: createJSONStorage(() => secureStorage),
       partialize: (s) => ({ ledger: s.ledger, settings: s.settings }),
       /**
        * The schema version of the save this build writes.

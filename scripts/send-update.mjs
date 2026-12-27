@@ -30,7 +30,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
  */
 const argv = process.argv.slice(2);
 const extraVersions = argv.filter((a) => /^\d+\.\d+\.\d+$/.test(a));
-const message = argv.filter((a) => !/^\d+\.\d+\.\d+$/.test(a)).join(' ').trim() || 'update';
+const message = argv.filter((a) => a !== '--all' && !/^\d+\.\d+\.\d+$/.test(a)).join(' ').trim() || 'update';
 const BRANCH = 'preview';
 const appJsonPath = new URL('../app.json', import.meta.url);
 const isWindows = process.platform === 'win32';
@@ -113,8 +113,17 @@ console.log('Looking up which app versions exist...\n');
 
 const versions = new Set();
 const sources = [];
+/*
+ * Since 1.1.0 the JavaScript expects native modules (encryption, screen
+ * privacy, calendar) that older APKs do not contain, so sending this update
+ * to every runtime ever built is no longer harmless: an old phone would
+ * receive code written for a newer one. By default it now goes only to the
+ * runtime in app.json — which is what GitHub Actions does too. `--all`
+ * restores the old broadcast for the rare case it is really wanted.
+ */
+const broadcast = process.argv.includes('--all');
 
-try {
+if (broadcast) try {
   const builds = parseJson(
     run(['eas-cli', 'build:list', '--platform', 'android', '--limit', '50', '--json', '--non-interactive'], {
       capture: true,
@@ -141,7 +150,7 @@ try {
  * matter — and the more reliable one, because a build can age out of the list
  * while the phone running it does not.
  */
-try {
+if (broadcast) try {
   const updates = parseJson(
     run(['eas-cli', 'update:list', '--branch', BRANCH, '--limit', '50', '--json', '--non-interactive'], {
       capture: true,
