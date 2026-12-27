@@ -62,10 +62,9 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.WRITE_CALENDAR",
-        "android.permission.DETECT_SCREEN_CAPTURE"
+        "android.permission.WRITE_CALENDAR"
       ],
-      "versionCode": 20,
+      "versionCode": 21,
       "allowBackup": false
     },
     "web": {
