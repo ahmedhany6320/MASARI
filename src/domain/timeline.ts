@@ -9,6 +9,12 @@ import type { Ledger } from './types';
 export interface TimelineOptions {
   /** AED→EGP rate. */
   fx?: number;
+  /**
+   * What today did to the goal, in AED: positive when the day is closing
+   * under its allowance, negative when over. Supplied by whoever ran the
+   * allowance engine, so this module does not have to run it again.
+   */
+  todayDelta?: number;
 }
 
 /** Where everything stands on `date` (a future 'YYYY-MM-DD' or a Date). */
