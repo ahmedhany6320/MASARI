@@ -64,7 +64,7 @@
         "android.permission.READ_MEDIA_IMAGES",
         "android.permission.WRITE_CALENDAR"
       ],
-      "versionCode": 21,
+      "versionCode": 22,
       "allowBackup": false
     },
     "web": {

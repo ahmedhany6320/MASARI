@@ -44,3 +44,4 @@ export * from './timeline';
 export * from './cryptoEnvelope';
 export * from './fx';
 export * from './calendarHints';
+export * from './bankStatement';

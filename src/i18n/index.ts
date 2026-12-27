@@ -3,6 +3,7 @@ import { en as baseEn } from './en';
 import { masroofAr, masroofEn } from './parts/masroof';
 import { notifyAr, notifyEn } from './parts/notify';
 import { platformAr, platformEn } from './parts/platform';
+import { statementAr, statementEn } from './parts/statement';
 import type { Lang } from '../domain/types';
 
 /*
@@ -11,9 +12,9 @@ import type { Lang } from '../domain/types';
  * same object; a key defined in a part overrides nothing — keys are unique
  * across files, and a clash is a type error on the spread below.
  */
-export const ar = { ...baseAr, ...masroofAr, ...notifyAr, ...platformAr } as const;
-export type StringKey = BaseKey | keyof typeof masroofAr | keyof typeof notifyAr | keyof typeof platformAr;
-export const en: Record<StringKey, string> = { ...baseEn, ...masroofEn, ...notifyEn, ...platformEn };
+export const ar = { ...baseAr, ...masroofAr, ...notifyAr, ...platformAr, ...statementAr } as const;
+export type StringKey = BaseKey | keyof typeof masroofAr | keyof typeof notifyAr | keyof typeof platformAr | keyof typeof statementAr;
+export const en: Record<StringKey, string> = { ...baseEn, ...masroofEn, ...notifyEn, ...platformEn, ...statementEn };
 
 export const STRINGS: Record<Lang, Record<StringKey, string>> = { ar, en };
 

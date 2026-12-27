@@ -32,6 +32,7 @@ import {
   type Theme,
   type Tx,
   type TxType,
+  cardFromStatement,
 } from '../domain';
 
 /**
@@ -188,6 +189,19 @@ export interface LedgerStore {
   setCardConfig: (cfg: Partial<CardConfig>) => void;
   /** Reconciles the card, logging the correction as an auditable entry. */
   reconcileCard: (delta: number, reason: string) => void;
+  /**
+   * Brings the card in line with a bank statement: the close and due days,
+   * what the closed statement still asks for and what has been spent since.
+   * Installment figures are kept unless given.
+   */
+  applyCardStatement: (s: {
+    closeDay: number;
+    dueDay: number | null;
+    statement: number;
+    unbilled: number;
+    instBal?: number;
+    instMo?: number;
+  }) => void;
   /** Records a payment against the card statement. */
   payCard: (amt: number, acct: Account) => void;
 
@@ -554,6 +568,11 @@ export const useLedger = create<LedgerStore>()(
             cardAdj: s.ledger.cardAdj + delta,
             cardAdjNote: reason.trim() || s.ledger.cardAdjNote || null,
           },
+        })),
+
+      applyCardStatement: (figures) =>
+        set((s) => ({
+          ledger: { ...s.ledger, ...cardFromStatement(s.ledger, figures, Date.now()), cardAdjNote: null },
         })),
 
       payCard: (amt, acct) => {

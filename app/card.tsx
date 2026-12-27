@@ -4,6 +4,7 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Chips, DayPicker, Sheet, TextField } from '../src/components/fields';
 import { CardClaimBreakdown } from '../src/components/CardClaim';
+import { StatementImport } from '../src/components/StatementImport';
 import { Body, Button, Caption, Card, Meter, Row, Screen, Title } from '../src/components/ui';
 import { formatShortDate } from '../src/i18n';
 import { parseAmount, statementCycle, type Account } from '../src/domain';
@@ -122,6 +123,9 @@ export default function CardScreen() {
 
         <View style={{ height: SPACE.lg }} />
         <Title>{t('creditCard')}</Title>
+
+        {/* The quickest way to set the card up, or to bring it back in line. */}
+        <StatementImport />
 
         {!isSetUp && (
           <Card>
